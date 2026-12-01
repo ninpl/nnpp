@@ -220,6 +220,20 @@ namespace nnpp
 
             char* posicion = inicio;
 
+            // Los operadores logicos y los parentesis se reconocen individualmente.
+            if (*posicion == '!' || *posicion == '(' || *posicion == ')' ||
+                *posicion == '&' || *posicion == '|')
+            {
+                tipo = TipoToken::Operador;
+                const char operador = *posicion++;
+
+                if (posicion < final && *posicion == operador &&
+                    (operador == '&' || operador == '|'))
+                    ++posicion;
+
+                return static_cast<std::size_t>(posicion - inicio);
+            }
+
             if (*posicion == '"')
             {
                 tipo = TipoToken::Cadena;
@@ -260,13 +274,6 @@ namespace nnpp
                         (caracter >= 'A' && caracter <= 'Z') ||
                         (caracter >= '0' && caracter <= '9') ||
                         caracter == '_';
-                    bool esOperador =
-                        caracter == '!' ||
-                        caracter == '&' ||
-                        caracter == '|' ||
-                        caracter == '(' ||
-                        caracter == ')';
-
                     if (esSalto)
                     {
                         if (caracter == '\r')
@@ -292,8 +299,6 @@ namespace nnpp
                             tipo = TipoToken::SaltoLinea;
                         else if (esAlfanumerico)
                             tipo = TipoToken::Palabra;
-                        else if (esOperador)
-                            tipo = TipoToken::Operador;
                         else
                         {
                             // Un caracter desconocido constituye un token independiente.
@@ -308,8 +313,6 @@ namespace nnpp
                         else if (tipo == TipoToken::SaltoLinea && !esSalto)
                             break;
                         else if (tipo == TipoToken::Palabra && !esAlfanumerico)
-                            break;
-                        else if (tipo == TipoToken::Operador && !esOperador)
                             break;
                     }
 
@@ -354,13 +357,132 @@ namespace nnpp
             Alcance_Profundo = 1u << 4
         };
 
-        /// Estados de los términos de una condición.
-        enum : std::uint32_t
+        /// Estado temporal del analizador de condiciones.
+        struct ContextoCondicion
         {
-            Coincidencia_Cumple = 1u << 0,
-            Coincidencia_Y = 1u << 1,
-            Coincidencia_O = 1u << 2
+            Procesador& procesador;
+            char*& puntero;
+            char* fin;
+            std::size_t linea;
+            TipoToken tipo = TipoToken::Ninguno;
+            char* inicio = nullptr;
+            std::size_t longitud = 0;
+            std::size_t profundidad = 0;
+            bool tokenDesconocido = false;
         };
+
+        /// Avanza al siguiente token de una condicion, ignorando espacios.
+        static void avanzar_condicion(ContextoCondicion& contexto)
+        {
+            const std::size_t consumidos = siguiente_token(
+                contexto.puntero, contexto.fin, contexto.tipo,
+                &contexto.inicio, &contexto.longitud
+            );
+
+            contexto.puntero += consumidos;
+            contexto.tokenDesconocido =
+                contexto.tipo == TipoToken::Ninguno &&
+                contexto.inicio < contexto.fin;
+        }
+
+        /// Lanza un error asociado a la expresion que se esta evaluando.
+        [[noreturn]] static void error_condicion(const ContextoCondicion& contexto, const char* motivo)
+        {
+            if (contexto.tokenDesconocido)
+            {
+                char representacion[16];
+                texto_caracter(*contexto.inicio, representacion, sizeof(representacion));
+                lanzar_error("Caracter '%s' no valido en la condicion de la linea %zu",
+                    representacion, contexto.linea);
+            }
+
+            lanzar_error("%s en la condicion de la linea %zu", motivo, contexto.linea);
+        }
+
+        /// Comprueba si el token actual coincide con un operador.
+        static bool es_operador_condicion(const ContextoCondicion& contexto, std::string_view operador)
+        {
+            return contexto.tipo == TipoToken::Operador &&
+                std::string_view(contexto.inicio, contexto.longitud) == operador;
+        }
+
+        /// Analiza disyunciones logicas.
+        static bool analizar_condicion_o(ContextoCondicion& contexto);
+
+        /// Analiza una condicion primaria o una negacion.
+        static bool analizar_condicion_unaria(ContextoCondicion& contexto)
+        {
+            if (contexto.tokenDesconocido)
+                error_condicion(contexto, "Caracter desconocido");
+
+            if (es_operador_condicion(contexto, "!"))
+            {
+                if (contexto.profundidad >= 256)
+                    error_condicion(contexto, "Se supero la profundidad maxima de la condicion");
+
+                ++contexto.profundidad;
+                avanzar_condicion(contexto);
+                const bool resultado = !analizar_condicion_unaria(contexto);
+                --contexto.profundidad;
+                return resultado;
+            }
+
+            if (es_operador_condicion(contexto, "("))
+            {
+                if (contexto.profundidad >= 256)
+                    error_condicion(contexto, "Se supero la profundidad maxima de la condicion");
+
+                ++contexto.profundidad;
+                avanzar_condicion(contexto);
+
+                const bool resultado = analizar_condicion_o(contexto);
+
+                if (!es_operador_condicion(contexto, ")"))
+                    error_condicion(contexto, "Falta un parentesis de cierre ')'");
+
+                avanzar_condicion(contexto);
+                --contexto.profundidad;
+                return resultado;
+            }
+
+            if (contexto.tipo != TipoToken::Palabra)
+                error_condicion(contexto, "Se esperaba una definicion, una negacion o un parentesis de apertura");
+
+            const std::string_view nombre(contexto.inicio, contexto.longitud);
+            const bool resultado = contexto.procesador.tiene_definicion(nombre);
+            avanzar_condicion(contexto);
+            return resultado;
+        }
+
+        /// Analiza conjunciones logicas, que tienen mayor precedencia que OR.
+        static bool analizar_condicion_y(ContextoCondicion& contexto)
+        {
+            bool resultado = analizar_condicion_unaria(contexto);
+
+            while (es_operador_condicion(contexto, "&&"))
+            {
+                avanzar_condicion(contexto);
+                const bool siguiente = analizar_condicion_unaria(contexto);
+                resultado = resultado && siguiente;
+            }
+
+            return resultado;
+        }
+
+        /// Analiza disyunciones logicas.
+        static bool analizar_condicion_o(ContextoCondicion& contexto)
+        {
+            bool resultado = analizar_condicion_y(contexto);
+
+            while (es_operador_condicion(contexto, "||"))
+            {
+                avanzar_condicion(contexto);
+                const bool siguiente = analizar_condicion_y(contexto);
+                resultado = resultado || siguiente;
+            }
+
+            return resultado;
+        }
     }
 
     /// <summary>Inicializa el estado interno del procesador.</summary>
@@ -721,117 +843,27 @@ namespace nnpp
         }
     }
 
-    /// <summary>Evalúa una condición formada por definiciones y operadores lógicos.</summary>
+    /// <summary>Evalúa condiciones con negaciones, parentesis y operadores logicos.</summary>
     bool Procesador::evaluar_condicion()
     {
-        const std::size_t lineaCondicion = linea;
-        std::vector<std::uint32_t> condiciones;
-        std::uint32_t operadorPendiente = 0;
-        bool esperandoTermino = true;
-        bool negarSiguiente = false;
+        ContextoCondicion contexto{*this, puntero, fin, linea};
 
-        while (puntero < fin)
+        avanzar_condicion(contexto);
+        const bool resultado = analizar_condicion_o(contexto);
+
+        if (contexto.tokenDesconocido)
+            error_condicion(contexto, "Caracter desconocido");
+
+        if (contexto.tipo != TipoToken::Ninguno && contexto.tipo != TipoToken::SaltoLinea)
+            error_condicion(contexto, "Hay elementos sobrantes despues de la condicion");
+
+        if (contexto.tipo == TipoToken::SaltoLinea)
         {
-            TipoToken tipo;
-            char* inicioToken = nullptr;
-            std::size_t longitudToken = 0;
-
-            const std::size_t consumidos = siguiente_token(
-                puntero, fin, tipo, &inicioToken, &longitudToken
-            );
-
-            if (consumidos == 0)
-                break;
-
-            puntero += consumidos;
-
-            if (tipo == TipoToken::SaltoLinea)
-            {
-                ++linea;
-                columna = 0;
-                break;
-            }
-
-            if (tipo == TipoToken::Operador)
-            {
-                const std::string_view operador(inicioToken, longitudToken);
-
-                if (operador == "!" && esperandoTermino && !negarSiguiente)
-                {
-                    negarSiguiente = true;
-                    continue;
-                }
-
-                if (!esperandoTermino && operador == "&&")
-                {
-                    operadorPendiente = Coincidencia_Y;
-                    esperandoTermino = true;
-                    continue;
-                }
-
-                if (!esperandoTermino && operador == "||")
-                {
-                    operadorPendiente = Coincidencia_O;
-                    esperandoTermino = true;
-                    continue;
-                }
-
-                lanzar_error("Operador inesperado \"%.*s\" en la condicion de la linea %zu",
-                    static_cast<int>(operador.size()), operador.data(), lineaCondicion);
-            }
-
-            if (tipo != TipoToken::Palabra)
-            {
-                lanzar_error("Elemento de tipo %s inesperado en la condicion de la linea %zu",
-                    nombre_tipo_token(tipo), lineaCondicion);
-            }
-
-            if (!esperandoTermino)
-                lanzar_error("Falta un operador entre términos en la condicion de la linea %zu", lineaCondicion);
-
-            const std::string_view nombre(inicioToken, longitudToken);
-            bool cumple = tiene_definicion(nombre);
-
-            if (negarSiguiente)
-                cumple = !cumple;
-
-            std::uint32_t coincidencia = cumple ? Coincidencia_Cumple : 0;
-            coincidencia |= operadorPendiente;
-            condiciones.push_back(coincidencia);
-
-            operadorPendiente = 0;
-            negarSiguiente = false;
-            esperandoTermino = false;
+            ++linea;
+            columna = 0;
         }
 
-        if (condiciones.empty() || esperandoTermino || negarSiguiente)
-            lanzar_error("La condicion de la linea %zu esta incompleta", lineaCondicion);
-
-        // Se resuelven primero los grupos unidos mediante AND.
-        bool resultado = false;
-        bool grupo = (condiciones.front() & Coincidencia_Cumple) != 0;
-
-        for (std::size_t i = 1; i < condiciones.size(); ++i)
-        {
-            const std::uint32_t condicion = condiciones[i];
-            const bool cumple = (condicion & Coincidencia_Cumple) != 0;
-
-            if (condicion & Coincidencia_Y)
-            {
-                grupo = grupo && cumple;
-            }
-            else if (condicion & Coincidencia_O)
-            {
-                resultado = resultado || grupo;
-                grupo = cumple;
-            }
-            else
-            {
-                lanzar_error("Falta un operador logico entre términos de la condicion");
-            }
-        }
-
-        return resultado || grupo;
+        return resultado;
     }
 
     /// <summary>Espera el final de la linea actual.</summary>
