@@ -145,6 +145,7 @@ namespace nnpp
 #include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <stdexcept>
 
 char nnpp::caracter = '#';
@@ -406,6 +407,132 @@ namespace nnpp
     void Procesador::establecer_callback_directiva(const CallbackDirectiva& callback)
     {
         callback_directiva = callback;
+    }
+
+    /// <summary>Procesa un búfer terminado en nulo.</summary>
+    void Procesador::procesar(char* buffer)
+    {
+        if (buffer == nullptr)
+            lanzar_error("No se puede procesar un buffer nulo");
+
+        procesar(buffer, std::strlen(buffer));
+    }
+
+    /// <summary>Prepara y recorre un búfer de longitud conocida.</summary>
+    void Procesador::procesar(char* buffer, std::size_t longitud)
+    {
+        if (puntero != nullptr)
+            lanzar_error("Intento de iniciar un procesamiento mientras otro sigue activo");
+
+        if (buffer == nullptr)
+        {
+            if (longitud == 0)
+                return;
+
+            lanzar_error("No se puede procesar un buffer nulo con longitud %zu", longitud);
+        }
+
+        linea = 1;
+        columna = 0;
+        puntero = buffer;
+        fin = buffer + longitud;
+
+        // Recorrido inicial del buffer. La interpretacion de directivas
+        // se incorporara en el bucle principal del procesador.
+        while (puntero < fin)
+        {
+            if (*puntero == '\r')
+            {
+                ++puntero;
+
+                if (puntero < fin && *puntero == '\n')
+                    ++puntero;
+
+                ++linea;
+                columna = 0;
+            }
+            else if (*puntero == '\n')
+            {
+                ++puntero;
+                ++linea;
+                columna = 0;
+            }
+            else
+            {
+                ++puntero;
+                ++columna;
+            }
+        }
+
+        puntero = nullptr;
+        fin = nullptr;
+    }
+
+    /// <summary>Espera el final de la linea actual.</summary>
+    void Procesador::esperar_fin_linea()
+    {
+        if (puntero >= fin)
+            return;
+
+        TipoToken tipo;
+        const std::size_t longitud = analizar_token(puntero, fin, tipo);
+
+        if (tipo != TipoToken::SaltoLinea)
+        {
+            char representacion[16];
+            texto_caracter(*puntero, representacion, sizeof(representacion));
+
+            lanzar_error(
+                "Se encontro '%s' de tipo %s; se esperaba SALTO_LINEA en la linea %zu",
+                representacion,
+                nombre_tipo_token(tipo),
+                linea
+            );
+        }
+
+        puntero += longitud;
+        ++linea;
+        columna = 0;
+    }
+
+    /// <summary>Consume el contenido restante de la linea actual.</summary>
+    void Procesador::consumir_linea()
+    {
+        while (puntero < fin)
+        {
+            TipoToken tipo;
+            const std::size_t longitud = analizar_token(puntero, fin, tipo);
+
+            if (longitud == 0)
+            {
+                ++puntero;
+                ++columna;
+                continue;
+            }
+
+            puntero += longitud;
+
+            if (tipo == TipoToken::SaltoLinea)
+            {
+                ++linea;
+                columna = 0;
+                return;
+            }
+
+            columna += longitud;
+        }
+    }
+
+    /// <summary>Sustituye el contenido por espacios sin alterar los saltos de linea.</summary>
+    void Procesador::sobrescribir(char* inicio, std::size_t longitud)
+    {
+        char* final = inicio + longitud;
+
+        for (char* posicion = inicio; posicion < final; ++posicion)
+        {
+            if (*posicion != '\r' && *posicion != '\n')
+                *posicion = ' ';
+        }
     }
 
     /// Comprueba que el siguiente elemento sea del tipo esperado.
