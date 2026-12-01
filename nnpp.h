@@ -294,6 +294,12 @@ namespace nnpp
                             tipo = TipoToken::Palabra;
                         else if (esOperador)
                             tipo = TipoToken::Operador;
+                        else
+                        {
+                            // Un caracter desconocido constituye un token independiente.
+                            ++posicion;
+                            break;
+                        }
                     }
                     else
                     {
@@ -718,6 +724,7 @@ namespace nnpp
     /// <summary>Evalúa una condición formada por definiciones y operadores lógicos.</summary>
     bool Procesador::evaluar_condicion()
     {
+        const std::size_t lineaCondicion = linea;
         std::vector<std::uint32_t> condiciones;
         std::uint32_t operadorPendiente = 0;
         bool esperandoTermino = true;
@@ -770,17 +777,17 @@ namespace nnpp
                 }
 
                 lanzar_error("Operador inesperado \"%.*s\" en la condicion de la linea %zu",
-                    static_cast<int>(operador.size()), operador.data(), linea);
+                    static_cast<int>(operador.size()), operador.data(), lineaCondicion);
             }
 
             if (tipo != TipoToken::Palabra)
             {
                 lanzar_error("Elemento de tipo %s inesperado en la condicion de la linea %zu",
-                    nombre_tipo_token(tipo), linea);
+                    nombre_tipo_token(tipo), lineaCondicion);
             }
 
             if (!esperandoTermino)
-                lanzar_error("Falta un operador entre términos en la condicion de la linea %zu", linea);
+                lanzar_error("Falta un operador entre términos en la condicion de la linea %zu", lineaCondicion);
 
             const std::string_view nombre(inicioToken, longitudToken);
             bool cumple = tiene_definicion(nombre);
@@ -798,7 +805,7 @@ namespace nnpp
         }
 
         if (condiciones.empty() || esperandoTermino || negarSiguiente)
-            lanzar_error("La condicion de la linea %zu esta incompleta", linea);
+            lanzar_error("La condicion de la linea %zu esta incompleta", lineaCondicion);
 
         // Se resuelven primero los grupos unidos mediante AND.
         bool resultado = false;
