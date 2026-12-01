@@ -330,6 +330,30 @@ namespace nnpp
             return static_cast<std::size_t>(posicion - inicio);
         }
 
+        /// Comprueba que una cadena termina con una comilla de cierre no escapada.
+        static bool cadena_cerrada(const char* inicio, std::size_t longitud)
+        {
+            if (inicio == nullptr || longitud < 2 || inicio[0] != '"')
+                return false;
+
+            for (std::size_t i = 1; i < longitud; ++i)
+            {
+                if (inicio[i] == '\\')
+                {
+                    if (i + 1 >= longitud)
+                        return false;
+
+                    ++i;
+                }
+                else if (inicio[i] == '"')
+                {
+                    return i == longitud - 1;
+                }
+            }
+
+            return false;
+        }
+
         /// Reconoce el siguiente token omitiendo los espacios anteriores.
         static std::size_t siguiente_token(char* inicio, char* final, TipoToken& tipo, char** tokenInicio, std::size_t* tokenLongitud)
         {
@@ -792,7 +816,7 @@ namespace nnpp
                             puntero, fin, static_cast<int>(TipoToken::Cadena)
                         );
 
-                        if (longitudRuta < 2 || puntero[longitudRuta - 1] != '"')
+                        if (!cadena_cerrada(puntero, longitudRuta))
                             lanzar_error("La ruta de #incluir no contiene comillas de cierre en la linea %zu", linea);
 
                         const std::string_view ruta(puntero + 1, longitudRuta - 2);
@@ -830,7 +854,7 @@ namespace nnpp
 
                             std::string_view valor;
                             if (tipoValor == TipoToken::Cadena &&
-                                (longitudValor < 2 || inicioValor[longitudValor - 1] != '"'))
+                                !cadena_cerrada(inicioValor, longitudValor))
                                 lanzar_error("La cadena de la directiva personalizada no se cerro en la linea %zu", lineaDirectiva);
 
                             if (tipoValor != TipoToken::SaltoLinea && longitudValor > 0)
