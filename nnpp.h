@@ -798,10 +798,6 @@ namespace nnpp
                         const std::string_view ruta(puntero + 1, longitudRuta - 2);
                         puntero += longitudRuta;
 
-                        // Permitir espacios finales, pero no argumentos adicionales.
-                        while (puntero < fin && (*puntero == ' ' || *puntero == '\t'))
-                            ++puntero;
-
                         // Validar toda la directiva antes de ejecutar el callback.
                         esperar_fin_linea();
 
