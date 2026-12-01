@@ -1,4 +1,3 @@
-
 /*
  * NNPP - Nineplus Preprocesador
  *
@@ -143,6 +142,163 @@ namespace nnpp
 
 #ifdef NNPP_IMPL
 
-// La implementacion de NNPP se desarrollara en esta seccion.
+namespace nnpp
+{
+    namespace
+    {
+        enum class TipoToken
+        {
+            Ninguno,
+            Espacio,
+            SaltoLinea,
+            Palabra,
+            Operador,
+            Cadena
+        };
+
+        /// Devuelve el nombre de un tipo de token.
+        static const char* nombre_tipo_token(TipoToken tipo)
+        {
+            switch (tipo)
+            {
+                case TipoToken::Espacio: return "ESPACIO";
+                case TipoToken::SaltoLinea: return "SALTO_LINEA";
+                case TipoToken::Palabra: return "PALABRA";
+                case TipoToken::Operador: return "OPERADOR";
+                case TipoToken::Cadena: return "CADENA";
+                case TipoToken::Ninguno: return "NINGUNO";
+                default: return "DESCONOCIDO";
+            }
+        }
+
+        /// Reconoce el siguiente token del texto.
+        static std::size_t analizar_token(char* inicio, char* final, TipoToken& tipo)
+        {
+            tipo = TipoToken::Ninguno;
+
+            if (inicio >= final)
+                return 0;
+
+            char* posicion = inicio;
+
+            if (*posicion == '"')
+            {
+                tipo = TipoToken::Cadena;
+                ++posicion;
+
+                while (posicion < final)
+                {
+                    if (*posicion == '\\')
+                    {
+                        ++posicion;
+                        if (posicion < final)
+                            ++posicion;
+                    }
+                    else if (*posicion == '"')
+                    {
+                        ++posicion;
+                        break;
+                    }
+                    else
+                    {
+                        ++posicion;
+                    }
+                }
+            }
+            else
+            {
+                bool tieneCR = false;
+                bool tieneLF = false;
+
+                while (posicion < final)
+                {
+                    char caracter = *posicion;
+
+                    bool esEspacio = caracter == ' ' || caracter == '\t';
+                    bool esSalto = caracter == '\r' || caracter == '\n';
+                    bool esAlfanumerico =
+                        (caracter >= 'a' && caracter <= 'z') ||
+                        (caracter >= 'A' && caracter <= 'Z') ||
+                        (caracter >= '0' && caracter <= '9') ||
+                        caracter == '_';
+                    bool esOperador =
+                        caracter == '!' ||
+                        caracter == '&' ||
+                        caracter == '|' ||
+                        caracter == '(' ||
+                        caracter == ')';
+
+                    if (esSalto)
+                    {
+                        if (caracter == '\r')
+                        {
+                            if (tieneCR)
+                                break;
+                            tieneCR = true;
+                        }
+
+                        if (caracter == '\n')
+                        {
+                            if (tieneLF)
+                                break;
+                            tieneLF = true;
+                        }
+                    }
+
+                    if (tipo == TipoToken::Ninguno)
+                    {
+                        if (esEspacio)
+                            tipo = TipoToken::Espacio;
+                        else if (esSalto)
+                            tipo = TipoToken::SaltoLinea;
+                        else if (esAlfanumerico)
+                            tipo = TipoToken::Palabra;
+                        else if (esOperador)
+                            tipo = TipoToken::Operador;
+                    }
+                    else
+                    {
+                        if (tipo == TipoToken::Espacio && !esEspacio)
+                            break;
+                        else if (tipo == TipoToken::SaltoLinea && !esSalto)
+                            break;
+                        else if (tipo == TipoToken::Palabra && !esAlfanumerico)
+                            break;
+                        else if (tipo == TipoToken::Operador && !esOperador)
+                            break;
+                    }
+
+                    ++posicion;
+                }
+            }
+
+            return static_cast<std::size_t>(posicion - inicio);
+        }
+
+        /// Reconoce el siguiente token omitiendo los espacios anteriores.
+        static std::size_t siguiente_token(char* inicio, char* final, TipoToken& tipo, char** tokenInicio, std::size_t* tokenLongitud)
+        {
+            TipoToken encontrado;
+            std::size_t longitud = analizar_token(inicio, final, encontrado);
+
+            *tokenLongitud = longitud;
+
+            if (encontrado == TipoToken::Espacio)
+            {
+                inicio += longitud;
+
+                std::size_t siguienteLongitud = analizar_token(inicio, final, encontrado);
+
+                *tokenLongitud = siguienteLongitud;
+                longitud += siguienteLongitud;
+            }
+
+            tipo = encontrado;
+            *tokenInicio = inicio;
+
+            return longitud;
+        }
+    }
+}
 
 #endif // NNPP_IMPL
