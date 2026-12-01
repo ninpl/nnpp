@@ -8,8 +8,6 @@ NUNCA OMITIR / IGNORAR / EVITAR LEERME
 
 <h1 align="center">
   <br>
-  <a href="https://github.com/Nervelink/nvh"><img src="./res/logo.png" alt="LogoRepo" width="100"></a>
-  <br>
   nnpp
   <br>
 </h1>
