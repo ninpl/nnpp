@@ -1,0 +1,36 @@
+name: Pruebas NNPP
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pruebas:
+    name: Pruebas C++17 (GCC)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar directorio de compilacion
+        run: mkdir -p build
+
+      - name: Compilar pruebas
+        run: >
+          g++ -std=c++17
+          -Wall -Wextra -Wpedantic
+          -O2
+          tests/pruebas_nnpp.cpp
+          -o build/pruebas_nnpp
+
+      - name: Ejecutar bateria de pruebas
+        run: ./build/pruebas_nnpp
