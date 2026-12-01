@@ -404,7 +404,7 @@ namespace nnpp
             {
                 char representacion[16];
                 texto_caracter(*contexto.inicio, representacion, sizeof(representacion));
-                lanzar_error("Caracter '%s' no valido en la condicion de la linea %zu",
+                lanzar_error("Caracter desconocido '%s' en la condicion de la linea %zu",
                     representacion, contexto.linea);
             }
 
@@ -793,6 +793,10 @@ namespace nnpp
 
                         const std::string_view ruta(puntero + 1, longitudRuta - 2);
                         puntero += longitudRuta;
+
+                        // Permitir espacios finales, pero no argumentos adicionales.
+                        while (puntero < fin && (*puntero == ' ' || *puntero == '\t'))
+                            ++puntero;
 
                         // Validar toda la directiva antes de ejecutar el callback.
                         esperar_fin_linea();
