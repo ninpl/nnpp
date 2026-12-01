@@ -142,9 +142,12 @@ namespace nnpp
 
 #ifdef NNPP_IMPL
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
 #include <stdexcept>
+
+char nnpp::caracter = '#';
 
 namespace nnpp
 {
@@ -333,6 +336,76 @@ namespace nnpp
 
             return longitud;
         }
+    }
+
+    /// <summary>Inicializa el estado interno del procesador.</summary>
+    Procesador::Procesador()
+        : puntero(nullptr), fin(nullptr), linea(1), columna(0)
+    {
+    }
+
+    /// <summary>Copia las definiciones y los callbacks de otro procesador.</summary>
+    Procesador::Procesador(const Procesador& copia)
+        : Procesador()
+    {
+        for (const std::string& definicion : copia.definiciones)
+            agregar_definicion(definicion);
+
+        callback_inclusion = copia.callback_inclusion;
+        callback_directiva = copia.callback_directiva;
+    }
+
+    /// <summary>Destruye el procesador.</summary>
+    Procesador::~Procesador()
+    {
+    }
+
+    /// <summary>Agrega una definicion si todavia no existe.</summary>
+    void Procesador::agregar_definicion(std::string_view nombre)
+    {
+        if (!tiene_definicion(nombre))
+            definiciones.emplace_back(nombre);
+    }
+
+    /// <summary>Elimina una definicion si esta registrada.</summary>
+    void Procesador::eliminar_definicion(std::string_view nombre)
+    {
+        const auto encontrada = std::find_if(
+            definiciones.begin(),
+            definiciones.end(),
+            [nombre](const std::string& definicion)
+            {
+                return std::string_view(definicion) == nombre;
+            }
+        );
+
+        if (encontrada != definiciones.end())
+            definiciones.erase(encontrada);
+    }
+
+    /// <summary>Comprueba si una definicion esta registrada.</summary>
+    bool Procesador::tiene_definicion(std::string_view nombre)
+    {
+        return std::find_if(
+            definiciones.begin(),
+            definiciones.end(),
+            [nombre](const std::string& definicion)
+            {
+                return std::string_view(definicion) == nombre;
+            }
+        ) != definiciones.end();
+    }
+
+    /// <summary>Establece el callback encargado de resolver inclusiones.</summary>
+    void Procesador::establecer_callback_inclusion(const CallbackInclusion& callback)
+    {
+        callback_inclusion = callback;
+    }
+
+    /// <summary>Establece el callback encargado de resolver directivas personalizadas.</summary>
+    void Procesador::establecer_callback_directiva(const CallbackDirectiva& callback)
+    {
+        callback_directiva = callback;
     }
 
     /// Comprueba que el siguiente elemento sea del tipo esperado.
