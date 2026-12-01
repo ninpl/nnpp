@@ -1,0 +1,41 @@
+# CLion / JetBrains
+.idea/
+
+# Archivos de compilación
+cmake-build-*/
+build/
+out/
+bin/
+obj/
+
+# C / C++
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+*.out
+*.pch
+*.gch
+
+# Depuración
+*.pdb
+*.ilk
+*.idb
+
+# Archivos temporales
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# macOS
+.DS_Store
