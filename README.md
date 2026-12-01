@@ -71,13 +71,13 @@ También se contempla la posibilidad de registrar directivas personalizadas para
 ## Ejemplo de sintaxis prevista
 
 ```cpp
-#definir VERSION_AVANZADA
+#define VERSION_AVANZADA
 
-#si VERSION_AVANZADA
+#if VERSION_AVANZADA
     Caracteristica = "Avanzada"
-#sino
+#else
     Caracteristica = "Basica"
-#fin_si
+#endif
 ```
 
 ## 📦 Características previstas
