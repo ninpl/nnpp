@@ -607,7 +607,11 @@ namespace nnpp
                 if (*puntero == '\r' || *puntero == '\n')
                 {
                     const char salto = *puntero++;
-                    if (salto == '\r' && puntero < fin && *puntero == '\n')
+
+                    // CRLF y LFCR representan un unico salto de linea.
+                    if (puntero < fin &&
+                        ((salto == '\r' && *puntero == '\n') ||
+                         (salto == '\n' && *puntero == '\r')))
                         ++puntero;
 
                     ++linea;
