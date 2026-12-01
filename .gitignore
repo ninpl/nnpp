@@ -39,3 +39,6 @@ Desktop.ini
 
 # macOS
 .DS_Store
+
+# Entorno local de pruebas
+/main.cpp
