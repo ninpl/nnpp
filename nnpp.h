@@ -337,6 +337,24 @@ namespace nnpp
 
             return longitud;
         }
+
+        /// Estados de los bloques condicionales.
+        enum : std::uint32_t
+        {
+            Alcance_Pasando = 1u << 0,
+            Alcance_Borrando = 1u << 1,
+            Alcance_Sino = 1u << 2,
+            Alcance_SinoSi = 1u << 3,
+            Alcance_Profundo = 1u << 4
+        };
+
+        /// Estados de los términos de una condición.
+        enum : std::uint32_t
+        {
+            Coincidencia_Cumple = 1u << 0,
+            Coincidencia_Y = 1u << 1,
+            Coincidencia_O = 1u << 2
+        };
     }
 
     /// <summary>Inicializa el estado interno del procesador.</summary>
@@ -418,18 +436,18 @@ namespace nnpp
         procesar(buffer, std::strlen(buffer));
     }
 
-    /// <summary>Prepara y recorre un búfer de longitud conocida.</summary>
+    /// <summary>Prepara y procesa un búfer de longitud conocida.</summary>
     void Procesador::procesar(char* buffer, std::size_t longitud)
     {
         if (puntero != nullptr)
-            lanzar_error("Intento de iniciar un procesamiento mientras otro sigue activo");
+            lanzar_error("No se puede iniciar un procesamiento mientras otro sigue activo");
 
         if (buffer == nullptr)
         {
             if (longitud == 0)
                 return;
 
-            lanzar_error("No se puede procesar un buffer nulo con longitud %zu", longitud);
+            lanzar_error("No se puede procesar un búfer nulo con longitud %zu", longitud);
         }
 
         linea = 1;
@@ -437,35 +455,376 @@ namespace nnpp
         puntero = buffer;
         fin = buffer + longitud;
 
-        // Recorrido inicial del buffer. La interpretacion de directivas
-        // se incorporara en el bucle principal del procesador.
+        try
+        {
+            while (puntero < fin)
+            {
+                const std::uint32_t alcance = pila.empty() ? 0 : pila.top();
+                const bool borrando = (alcance & Alcance_Borrando) != 0;
+                const bool profundo = (alcance & Alcance_Profundo) != 0;
+
+                // Los saltos de línea nunca se modifican.
+                if (*puntero == '\r' || *puntero == '\n')
+                {
+                    const char salto = *puntero++;
+                    if (salto == '\r' && puntero < fin && *puntero == '\n')
+                        ++puntero;
+
+                    ++linea;
+                    columna = 0;
+                    continue;
+                }
+
+                // Las directivas solo se reconocen al principio de una línea.
+                if (columna++ > 0 || *puntero != caracter)
+                {
+                    if (borrando)
+                        *puntero = ' ';
+
+                    ++puntero;
+                    continue;
+                }
+
+                char* inicioDirectiva = puntero++;
+
+                const std::size_t longitudDirectiva = esperar_tipo_token(
+                    puntero, fin, static_cast<int>(TipoToken::Palabra)
+                );
+
+                const std::string_view directiva(puntero, longitudDirectiva);
+                puntero += longitudDirectiva;
+
+                if (directiva == "definir")
+                {
+                    if (borrando)
+                    {
+                        consumir_linea();
+                    }
+                    else
+                    {
+                        const std::size_t longitudEspacios = esperar_tipo_token(
+                            puntero, fin, static_cast<int>(TipoToken::Espacio)
+                        );
+                        puntero += longitudEspacios;
+
+                        const std::size_t longitudNombre = esperar_tipo_token(
+                            puntero, fin, static_cast<int>(TipoToken::Palabra)
+                        );
+                        const std::string_view nombre(puntero, longitudNombre);
+                        puntero += longitudNombre;
+
+                        agregar_definicion(nombre);
+                        esperar_fin_linea();
+                    }
+                }
+                else if (directiva == "indefinir")
+                {
+                    if (borrando)
+                    {
+                        consumir_linea();
+                    }
+                    else
+                    {
+                        const std::size_t longitudEspacios = esperar_tipo_token(
+                            puntero, fin, static_cast<int>(TipoToken::Espacio)
+                        );
+                        puntero += longitudEspacios;
+
+                        const std::size_t longitudNombre = esperar_tipo_token(
+                            puntero, fin, static_cast<int>(TipoToken::Palabra)
+                        );
+                        const std::string_view nombre(puntero, longitudNombre);
+                        puntero += longitudNombre;
+
+                        eliminar_definicion(nombre);
+                        esperar_fin_linea();
+                    }
+                }
+                else if (directiva == "si")
+                {
+                    if (borrando)
+                    {
+                        pila.push(Alcance_Borrando | Alcance_Profundo);
+                        consumir_linea();
+                    }
+                    else
+                    {
+                        const std::size_t longitudEspacios = esperar_tipo_token(
+                            puntero, fin, static_cast<int>(TipoToken::Espacio)
+                        );
+                        puntero += longitudEspacios;
+
+                        pila.push(evaluar_condicion() ? Alcance_Pasando : Alcance_Borrando);
+                    }
+                }
+                else if (directiva == "sino")
+                {
+                    if (borrando && profundo)
+                    {
+                        consumir_linea();
+                    }
+                    else if (pila.empty())
+                    {
+                        lanzar_error("Directiva #sino inesperada en la linea %zu", linea);
+                    }
+                    else
+                    {
+                        std::uint32_t& superior = pila.top();
+
+                        if (superior & Alcance_Sino)
+                            lanzar_error("Directiva #sino duplicada en la linea %zu", linea);
+
+                        if (superior & Alcance_Pasando)
+                            superior = Alcance_Borrando | Alcance_Sino;
+                        else if (superior & Alcance_Borrando)
+                            superior = Alcance_Pasando | Alcance_Sino;
+
+                        esperar_fin_linea();
+                    }
+                }
+                else if (directiva == "sino_si")
+                {
+                    if (borrando && profundo)
+                    {
+                        consumir_linea();
+                    }
+                    else if (pila.empty())
+                    {
+                        lanzar_error("Directiva #sino_si inesperada en la linea %zu", linea);
+                    }
+                    else
+                    {
+                        std::uint32_t& superior = pila.top();
+
+                        if (superior & Alcance_Sino)
+                        {
+                            lanzar_error("Directiva #sino_si después de #sino en la linea %zu", linea);
+                        }
+                        else if (superior & Alcance_Pasando)
+                        {
+                            superior = Alcance_Borrando | Alcance_SinoSi | Alcance_Profundo;
+                            consumir_linea();
+                        }
+                        else
+                        {
+                            const std::size_t longitudEspacios = esperar_tipo_token(
+                                puntero, fin, static_cast<int>(TipoToken::Espacio)
+                            );
+                            puntero += longitudEspacios;
+
+                            superior = evaluar_condicion()
+                                ? Alcance_Pasando | Alcance_SinoSi
+                                : Alcance_Borrando | Alcance_SinoSi;
+                        }
+                    }
+                }
+                else if (directiva == "fin_si")
+                {
+                    if (pila.empty())
+                        lanzar_error("Directiva #fin_si inesperada en la linea %zu", linea);
+
+                    esperar_fin_linea();
+                    pila.pop();
+                }
+                else if (directiva == "incluir")
+                {
+                    if (borrando)
+                    {
+                        consumir_linea();
+                    }
+                    else
+                    {
+                        if (!callback_inclusion)
+                            lanzar_error("No hay un callback de inclusion para #incluir en la linea %zu", linea);
+
+                        const std::size_t longitudEspacios = esperar_tipo_token(
+                            puntero, fin, static_cast<int>(TipoToken::Espacio)
+                        );
+                        puntero += longitudEspacios;
+
+                        const std::size_t longitudRuta = esperar_tipo_token(
+                            puntero, fin, static_cast<int>(TipoToken::Cadena)
+                        );
+
+                        if (longitudRuta < 2 || puntero[longitudRuta - 1] != '"')
+                            lanzar_error("La ruta de #incluir no contiene comillas de cierre en la linea %zu", linea);
+
+                        const std::string_view ruta(puntero + 1, longitudRuta - 2);
+                        puntero += longitudRuta;
+
+                        if (!callback_inclusion(ruta))
+                            lanzar_error("No se pudo incluir \"%.*s\" en la linea %zu",
+                                static_cast<int>(ruta.size()), ruta.data(), linea);
+
+                        esperar_fin_linea();
+                    }
+                }
+                else
+                {
+                    char* inicioValor = puntero;
+                    const std::size_t lineaDirectiva = linea;
+
+                    consumir_linea();
+
+                    if (!borrando)
+                    {
+                        bool encontrada = false;
+
+                        if (callback_directiva)
+                        {
+                            TipoToken tipoValor;
+                            std::size_t longitudValor = analizar_token(inicioValor, fin, tipoValor);
+
+                            if (tipoValor == TipoToken::Espacio)
+                            {
+                                inicioValor += longitudValor;
+                                longitudValor = analizar_token(inicioValor, fin, tipoValor);
+                            }
+
+                            std::string_view valor;
+                            if (tipoValor != TipoToken::SaltoLinea && longitudValor > 0)
+                                valor = std::string_view(inicioValor, longitudValor);
+
+                            encontrada = callback_directiva(directiva, valor);
+                        }
+
+                        if (!encontrada)
+                        {
+                            lanzar_error("Directiva desconocida \"%.*s\" en la linea %zu",
+                                static_cast<int>(directiva.size()), directiva.data(), lineaDirectiva);
+                        }
+                    }
+                }
+
+                sobrescribir(inicioDirectiva, static_cast<std::size_t>(puntero - inicioDirectiva));
+            }
+
+            if (!pila.empty())
+                lanzar_error("%zu bloque(s) condicional(es) sin cerrar al final del archivo (falta #fin_si)", pila.size());
+
+            puntero = nullptr;
+            fin = nullptr;
+        }
+        catch (...)
+        {
+            puntero = nullptr;
+            fin = nullptr;
+            while (!pila.empty())
+                pila.pop();
+            throw;
+        }
+    }
+
+    /// <summary>Evalúa una condición formada por definiciones y operadores lógicos.</summary>
+    bool Procesador::evaluar_condicion()
+    {
+        std::vector<std::uint32_t> condiciones;
+        std::uint32_t operadorPendiente = 0;
+        bool esperandoTermino = true;
+        bool negarSiguiente = false;
+
         while (puntero < fin)
         {
-            if (*puntero == '\r')
+            TipoToken tipo;
+            char* inicioToken = nullptr;
+            std::size_t longitudToken = 0;
+
+            const std::size_t consumidos = siguiente_token(
+                puntero, fin, tipo, &inicioToken, &longitudToken
+            );
+
+            if (consumidos == 0)
+                break;
+
+            puntero += consumidos;
+
+            if (tipo == TipoToken::SaltoLinea)
             {
-                ++puntero;
-
-                if (puntero < fin && *puntero == '\n')
-                    ++puntero;
-
                 ++linea;
                 columna = 0;
+                break;
             }
-            else if (*puntero == '\n')
+
+            if (tipo == TipoToken::Operador)
             {
-                ++puntero;
-                ++linea;
-                columna = 0;
+                const std::string_view operador(inicioToken, longitudToken);
+
+                if (operador == "!" && esperandoTermino && !negarSiguiente)
+                {
+                    negarSiguiente = true;
+                    continue;
+                }
+
+                if (!esperandoTermino && operador == "&&")
+                {
+                    operadorPendiente = Coincidencia_Y;
+                    esperandoTermino = true;
+                    continue;
+                }
+
+                if (!esperandoTermino && operador == "||")
+                {
+                    operadorPendiente = Coincidencia_O;
+                    esperandoTermino = true;
+                    continue;
+                }
+
+                lanzar_error("Operador inesperado \"%.*s\" en la condicion de la linea %zu",
+                    static_cast<int>(operador.size()), operador.data(), linea);
+            }
+
+            if (tipo != TipoToken::Palabra)
+            {
+                lanzar_error("Elemento de tipo %s inesperado en la condicion de la linea %zu",
+                    nombre_tipo_token(tipo), linea);
+            }
+
+            if (!esperandoTermino)
+                lanzar_error("Falta un operador entre términos en la condicion de la linea %zu", linea);
+
+            const std::string_view nombre(inicioToken, longitudToken);
+            bool cumple = tiene_definicion(nombre);
+
+            if (negarSiguiente)
+                cumple = !cumple;
+
+            std::uint32_t coincidencia = cumple ? Coincidencia_Cumple : 0;
+            coincidencia |= operadorPendiente;
+            condiciones.push_back(coincidencia);
+
+            operadorPendiente = 0;
+            negarSiguiente = false;
+            esperandoTermino = false;
+        }
+
+        if (condiciones.empty() || esperandoTermino || negarSiguiente)
+            lanzar_error("La condicion de la linea %zu esta incompleta", linea);
+
+        // Se resuelven primero los grupos unidos mediante AND.
+        bool resultado = false;
+        bool grupo = (condiciones.front() & Coincidencia_Cumple) != 0;
+
+        for (std::size_t i = 1; i < condiciones.size(); ++i)
+        {
+            const std::uint32_t condicion = condiciones[i];
+            const bool cumple = (condicion & Coincidencia_Cumple) != 0;
+
+            if (condicion & Coincidencia_Y)
+            {
+                grupo = grupo && cumple;
+            }
+            else if (condicion & Coincidencia_O)
+            {
+                resultado = resultado || grupo;
+                grupo = cumple;
             }
             else
             {
-                ++puntero;
-                ++columna;
+                lanzar_error("Falta un operador logico entre términos de la condicion");
             }
         }
 
-        puntero = nullptr;
-        fin = nullptr;
+        return resultado || grupo;
     }
 
     /// <summary>Espera el final de la linea actual.</summary>
