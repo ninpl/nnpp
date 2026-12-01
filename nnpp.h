@@ -241,11 +241,18 @@ namespace nnpp
 
                 while (posicion < final)
                 {
+                    // Una cadena no puede continuar mas alla del final de su linea.
+                    if (*posicion == '\r' || *posicion == '\n')
+                        break;
+
                     if (*posicion == '\\')
                     {
-                        ++posicion;
-                        if (posicion < final)
-                            ++posicion;
+                        // La barra de escape no puede consumir un salto de linea.
+                        if (posicion + 1 >= final ||
+                            posicion[1] == '\r' || posicion[1] == '\n')
+                            break;
+
+                        posicion += 2;
                     }
                     else if (*posicion == '"')
                     {
@@ -770,6 +777,8 @@ namespace nnpp
                         if (!callback_inclusion)
                             lanzar_error("No hay un callback de inclusion para #incluir en la linea %zu", linea);
 
+                        const std::size_t lineaInclusion = linea;
+
                         const std::size_t longitudEspacios = esperar_tipo_token(
                             puntero, fin, static_cast<int>(TipoToken::Espacio)
                         );
@@ -785,11 +794,12 @@ namespace nnpp
                         const std::string_view ruta(puntero + 1, longitudRuta - 2);
                         puntero += longitudRuta;
 
+                        // Validar toda la directiva antes de ejecutar el callback.
+                        esperar_fin_linea();
+
                         if (!callback_inclusion(ruta))
                             lanzar_error("No se pudo incluir \"%.*s\" en la linea %zu",
-                                static_cast<int>(ruta.size()), ruta.data(), linea);
-
-                        esperar_fin_linea();
+                                static_cast<int>(ruta.size()), ruta.data(), lineaInclusion);
                     }
                 }
                 else
@@ -815,6 +825,10 @@ namespace nnpp
                             }
 
                             std::string_view valor;
+                            if (tipoValor == TipoToken::Cadena &&
+                                (longitudValor < 2 || inicioValor[longitudValor - 1] != '"'))
+                                lanzar_error("La cadena de la directiva personalizada no se cerro en la linea %zu", lineaDirectiva);
+
                             if (tipoValor != TipoToken::SaltoLinea && longitudValor > 0)
                                 valor = std::string_view(inicioValor, longitudValor);
 
