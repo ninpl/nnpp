@@ -33,4 +33,20 @@ jobs:
           -o build/pruebas_nnpp
 
       - name: Ejecutar bateria de pruebas
-        run: ./build/pruebas_nnpp
+        shell: bash
+        run: |
+          set +e
+          ./build/pruebas_nnpp > build/resultados.txt 2>&1
+          estado=$?
+
+          cat build/resultados.txt
+
+          {
+            echo "## Resultados de las pruebas NNPP"
+            echo
+            echo '```text'
+            cat build/resultados.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          exit "$estado"
