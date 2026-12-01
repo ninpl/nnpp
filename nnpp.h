@@ -369,6 +369,11 @@ namespace nnpp
             std::size_t longitud = 0;
             std::size_t profundidad = 0;
             bool tokenDesconocido = false;
+
+            ContextoCondicion(Procesador& procesador, char*& puntero, char* fin, std::size_t linea)
+                : procesador(procesador), puntero(puntero), fin(fin), linea(linea)
+            {
+            }
         };
 
         /// Avanza al siguiente token de una condicion, ignorando espacios.
