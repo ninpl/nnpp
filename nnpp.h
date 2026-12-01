@@ -142,6 +142,10 @@ namespace nnpp
 
 #ifdef NNPP_IMPL
 
+#include <cstdarg>
+#include <cstdio>
+#include <stdexcept>
+
 namespace nnpp
 {
     namespace
@@ -169,6 +173,37 @@ namespace nnpp
                 case TipoToken::Ninguno: return "NINGUNO";
                 default: return "DESCONOCIDO";
             }
+        }
+
+        /// Convierte un caracter en una representacion legible.
+        static void texto_caracter(char caracter, char* buffer, std::size_t capacidad)
+        {
+            const unsigned char valor = static_cast<unsigned char>(caracter);
+            const bool esAlfanumerico =
+                (valor >= 'a' && valor <= 'z') ||
+                (valor >= 'A' && valor <= 'Z') ||
+                (valor >= '0' && valor <= '9');
+
+            if (esAlfanumerico)
+            {
+                std::snprintf(buffer, capacidad, "%c", caracter);
+                return;
+            }
+
+            std::snprintf(buffer, capacidad, "\\x%02X", static_cast<unsigned int>(valor));
+        }
+
+        /// Lanza una excepcion con un mensaje formateado.
+        [[noreturn]] static void lanzar_error(const char* formato, ...)
+        {
+            char buffer[255];
+
+            va_list argumentos;
+            va_start(argumentos, formato);
+            std::vsnprintf(buffer, sizeof(buffer), formato, argumentos);
+            va_end(argumentos);
+
+            throw std::runtime_error(buffer);
         }
 
         /// Reconoce el siguiente token del texto.
@@ -298,6 +333,35 @@ namespace nnpp
 
             return longitud;
         }
+    }
+
+    /// Comprueba que el siguiente elemento sea del tipo esperado.
+    std::size_t Procesador::esperar_tipo_token(char* inicio, char* final, int tipo_esperado)
+    {
+        TipoToken tipo;
+        std::size_t longitud = analizar_token(inicio, final, tipo);
+
+        if (static_cast<int>(tipo) != tipo_esperado)
+        {
+            char representacion[16];
+
+            if (inicio < final)
+                texto_caracter(*inicio, representacion, sizeof(representacion));
+            else
+                std::snprintf(representacion, sizeof(representacion), "<fin>");
+
+            const TipoToken esperado = static_cast<TipoToken>(tipo_esperado);
+
+            lanzar_error(
+                "Se encontro '%s' de tipo %s; se esperaba %s en la linea %zu",
+                representacion,
+                nombre_tipo_token(tipo),
+                nombre_tipo_token(esperado),
+                linea
+            );
+        }
+
+        return longitud;
     }
 }
 
